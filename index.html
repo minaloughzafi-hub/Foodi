@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>foodi</title><link rel="manifest" href="manifest.json">
+<style>
+:root{--p:#ff6b78;--g:#6b8e12;--ink:#2b2124;--soft:#fff0f1}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;color:var(--ink);background:#fff;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center}
+header img{width:48px;height:48px}h1{margin:0;color:var(--p);font-size:30px;flex:1;padding:0 8px}
+button,input{font:inherit;border-radius:14px;padding:12px 16px;border:0}
+button{background:var(--soft);color:var(--ink)}.main{width:100%;background:var(--p);color:#fff;font-size:20px;margin:18px 0 10px}
+.row{display:flex;gap:8px}input{flex:1;min-width:0;background:var(--soft)}
+#reader{margin-top:10px;border-radius:14px;overflow:hidden}
+.ring{width:140px;height:140px;border-radius:50%;margin:12px auto;display:grid;place-content:center;text-align:center;border:12px solid var(--c);font-size:40px;font-weight:700}
+.ring small{font-size:15px}.center{text-align:center}.pic{max-height:150px;max-width:100%}
+.line{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--soft)}
+h2{font-size:18px;margin-top:22px}.h{width:100%;display:flex;justify-content:space-between;margin-bottom:6px;text-align:start}
+</style></head><body>
+<header><img src="icon.png" alt=""><h1>foodi</h1><button id="lang"></button></header>
+<button class="main" id="scan"></button>
+<div id="reader"></div>
+<div class="row"><input id="code" inputmode="numeric"><button id="go"></button></div>
+<main id="result" aria-live="polite"></main>
+<h2 id="ht"></h2><div id="history"></div>
+<script src="html5-qrcode.min.js"></script><script>
+const T={
+en:{other:'العربية',scan:'Scan a barcode',stop:'Stop camera',code:'Or type the barcode',go:'Search',hist:'History',empty:'Scanned products will appear here.',load:'Searching…',nf:'This product is not in the database.',net:'No connection. Check your internet and try again.',cam:'Camera unavailable. Allow camera access or type the barcode.',nodata:'Not enough data to give a score.',good:'Good',mid:'Average',bad:'Poor',add:'Additives',none:'No additives listed',high:'high concern',mod:'moderate concern',low:'no flag in foodi',sugars:'Sugar',salt:'Salt',sat:'Saturated fat',prot:'Protein',fib:'Fibre',per:'Per 100 g',note:'Simplified score based on Open Food Facts data. Not medical advice.'},
+ar:{other:'English',scan:'سكاني الكود بار',stop:'وقف الكاميرا',code:'أو أدخل رقم الكود بار',go:'بحث',hist:'السجل',empty:'المنتجات التي تفحصها ستظهر هنا.',load:'جاري البحث…',nf:'هذا المنتج غير موجود في قاعدة البيانات.',net:'لا يوجد اتصال. تحقق من الإنترنت وأعد المحاولة.',cam:'الكاميرا غير متاحة. اسمح باستعمالها أو أدخل الرقم.',nodata:'المعلومات غير كافية لإعطاء نقطة.',good:'جيد',mid:'متوسط',bad:'ضعيف',add:'المضافات',none:'لا توجد مضافات مذكورة',high:'خطر مرتفع',mod:'خطر متوسط',low:'غير مصنف في foodi',sugars:'السكر',salt:'الملح',sat:'الدهون المشبعة',prot:'البروتين',fib:'الألياف',per:'لكل 100 غ',note:'نقطة مبسطة من معطيات Open Food Facts، وليست نصيحة طبية.'}};
+const HIGH=['e102','e104','e110','e122','e124','e129','e171','e249','e250','e251','e252','e320'];
+const MOD=['e150c','e150d','e211','e321','e338','e407','e433','e466','e621','e950','e951','e955'];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let lang=load('lang','en'),hist=load('hist',[]),current=null,msg='',scanner=null,req=0;
+const risk=a=>HIGH.includes(a)?'high':MOD.includes(a)?'mod':'low';
+function score(p){
+  const n={a:70,b:56,c:42,d:21,e:7}[p.nutriscore_grade];
+  if(n===undefined||!p.ingredients_tags?.length)return null;
+  const pen=(p.additives_tags||[]).reduce((s,a)=>s+({high:15,mod:6,low:0})[risk(a.slice(3))],0);
+  return n+Math.max(0,30-pen);
+}
+const color=s=>s==null?'#999':s>=60?'var(--g)':s>=40?'#f29423':'#d9363e';
+function render(){
+  const t=T[lang];
+  document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';
+  $('lang').textContent=t.other;$('scan').textContent=scanner?t.stop:t.scan;
+  $('code').placeholder=t.code;$('go').textContent=t.go;$('ht').textContent=t.hist;
+  const p=current;let h=msg?`<p class="center">${t[msg]}</p>`:'';
+  if(p&&!msg){
+    const s=score(p),n=p.nutriments||{};
+    h=`<div class="center">${p.image_front_small_url?`<img class="pic" src="${esc(p.image_front_small_url)}" alt="">`:''}<h2>${esc(p.product_name||p.code)}</h2><div>${esc(p.brands)}</div>`+
+    (s==null?`<p>${t.nodata}</p>`:`<div class="ring" style="--c:${color(s)}">${s}<small>${t[s>=60?'good':s>=40?'mid':'bad']}</small></div>`)+`</div><h2>${t.per}</h2>`+
+    [['sugars','sugars_100g'],['salt','salt_100g'],['sat','saturated-fat_100g'],['prot','proteins_100g'],['fib','fiber_100g']].map(([k,f])=>`<div class="line"><span>${t[k]}</span><bdi>${n[f]==null?'?':+(+n[f]).toFixed(2)+' g'}</bdi></div>`).join('')+
+    `<h2>${t.add}</h2>`+(!p.ingredients_tags?.length?'<p>?</p>':(p.additives_tags||[]).map(a=>`<div class="line"><bdi>${esc(a.slice(3).toUpperCase())}</bdi><span>${t[risk(a.slice(3))]}</span></div>`).join('')||`<p>${t.none}</p>`)+`<p><small>${t.note}</small></p>`;
+  }
+  $('result').innerHTML=h;
+  $('history').innerHTML=hist.map(x=>`<button class="h" data-c="${esc(x.code)}"><span>${esc(x.name)}</span><b style="color:${color(x.s)}">${x.s??'?'}</b></button>`).join('')||`<p>${t.empty}</p>`;
+}
+async function search(code){
+  code=String(code).replace(/\D/g,'');if(!code)return;
+  const id=++req;current=null;msg='load';render();
+  try{
+    const r=await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=code,product_name,brands,image_front_small_url,nutriscore_grade,nutriments,additives_tags,ingredients_tags`);
+    if(!r.ok&&r.status!==404)throw 0;
+    const d=await r.json();if(id!==req)return;
+    if(d.status!==1)msg='nf';
+    else{current={...d.product,code};msg='';
+      hist=[{code,name:current.product_name||code,s:score(current)},...hist.filter(x=>x.code!==code)].slice(0,30);save('hist',hist);}
+  }catch{if(id!==req)return;msg='net'}
+  render();
+}
+async function stop(){const s=scanner;scanner=null;if(s){try{await s.stop();s.clear()}catch{}}render()}
+$('scan').onclick=async()=>{
+  if(scanner)return stop();
+  try{
+    scanner=new Html5Qrcode('reader',{formatsToSupport:[Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.UPC_A,Html5QrcodeSupportedFormats.UPC_E]});
+    msg='';render();
+    await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:150}},c=>{if(scanner){stop();search(c)}});
+  }catch{scanner=null;current=null;msg='cam';render()}
+};
+$('go').onclick=()=>search($('code').value);
+$('code').onkeydown=e=>{if(e.key==='Enter')search(e.target.value)};
+$('history').onclick=e=>{const b=e.target.closest('[data-c]');if(b){search(b.dataset.c);scrollTo(0,0)}};
+$('lang').onclick=()=>{lang=lang==='en'?'ar':'en';save('lang',lang);render()};
+render();
+</script>
+</body></html>
